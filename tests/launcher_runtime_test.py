@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owned-process launcher matrix; checks real TinyX servers, auth, capture and teardown."""
+"""Owned-process launcher matrix; checks Xvfb, auth, capture and teardown."""
 import argparse, http.client, json, os, socket, subprocess, tempfile, time
 from pathlib import Path
 
@@ -75,7 +75,7 @@ def main():
     try:
         main_session.start()
         assert main_session.runtime['private_x11']
-        main_session.program('xdotool','getdisplaygeometry')
+        assert main_session.program('xdotool','getdisplaygeometry').stdout.split()==[b'1280',b'720']
         main_session.program('xdotool','mousemove','245','230','click','--delay','0','1')
         main_session.program('xdotool','key','--delay','0','a')
         shot=out/'desktop-11220.png'

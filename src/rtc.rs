@@ -336,7 +336,7 @@ async fn build_peer_connection() -> Result<RTCPeerConnection> {
 fn media_video_mime(codec: CodecKind) -> &'static str {
     match codec {
         CodecKind::Vp8 | CodecKind::Vp9 | CodecKind::Av1 => MIME_TYPE_VP8,
-        CodecKind::H264 | CodecKind::H265 => MIME_TYPE_H264,
+        CodecKind::H264 | CodecKind::VoxlX264 | CodecKind::H265 => MIME_TYPE_H264,
     }
 }
 
@@ -670,7 +670,7 @@ fn media_video_payload(codec: CodecKind, packet: &Bytes, payload_offset: usize) 
     }
     let payload = packet.slice(payload_offset..);
     match codec {
-        CodecKind::H264 | CodecKind::H265 => Bytes::from(avcc_to_annex_b(&payload)),
+        CodecKind::H264 | CodecKind::VoxlX264 | CodecKind::H265 => Bytes::from(avcc_to_annex_b(&payload)),
         CodecKind::Vp8 | CodecKind::Vp9 | CodecKind::Av1 => payload,
     }
 }

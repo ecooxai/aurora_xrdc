@@ -29,14 +29,16 @@ def main():
     if stage.exists():shutil.rmtree(stage)
     (stage/'bin').mkdir(parents=True);(stage/'vendor/x86_64/bin').mkdir(parents=True)
     binaries={'aurora':args.binaries/'aurora','bin/vibe_rdesk':args.binaries/'vibe_rdesk'}
-    required=['Xtiny','pulseaudio','pactl','pacat','dbus-daemon','dbus-send','ffmpeg','xdotool','aurora-wm','busybox']
+    required=['Xvfb','xkbcomp','pulseaudio','pactl','pacat','dbus-daemon','dbus-send','ffmpeg','ffmpeg-voxl','xdotool','aurora-wm','aurora-files','busybox']
     if args.with_diagnostics:required.append('ffprobe')
     for item in required:binaries[f'vendor/x86_64/bin/{item}']=root/'vendor/x86_64/bin'/item
-    manifest={'name':name,'version':args.version,'architecture':'x86_64','libc':'musl (statically linked)','files':{},'runtime_packages':[]}
+    manifest={'name':name,'version':args.version,'architecture':'x86_64','libc':'musl and glibc (statically linked)','files':{},'runtime_packages':[]}
     try:manifest['source_revision']=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True,stderr=subprocess.DEVNULL).strip()
     except (OSError,subprocess.CalledProcessError):manifest['source_revision']='unknown'
     for relative,source in binaries.items():
         info=audit_elf(source);dest=stage/relative;shutil.copyfile(source,dest);dest.chmod(0o755);manifest['files'][relative]=info
+    with tarfile.open(root/'vendor/share/xkb.tar.xz') as keymaps:
+        keymaps.extractall(stage/'vendor/share',filter='data')
     # A small shell and common utilities make the private desktop usable even in a clean root.
     for applet in ['sh','ash','ls','cat','cp','mv','rm','mkdir','rmdir','pwd','echo','printf','env','id','whoami','uname','date','sleep','head','tail','grep','sed','awk','find','sort','wc','touch','chmod','ps','kill','df','du','free','tar','gzip','gunzip','vi','clear','which']:
         (stage/'vendor/x86_64/bin'/applet).symlink_to('busybox')

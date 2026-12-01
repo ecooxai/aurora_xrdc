@@ -74,8 +74,8 @@ impl AnnexBParser {
         let end = next_start(&self.buffer, start + 3).unwrap_or(self.buffer.len());
         let unit = nal_payload(&self.buffer[start..end]).to_vec();
         match (self.codec, nal_type) {
-            (CodecKind::H264, 7) => self.sps = Some(unit),
-            (CodecKind::H264, 8) => self.pps = Some(unit),
+            (CodecKind::H264 | CodecKind::VoxlX264, 7) => self.sps = Some(unit),
+            (CodecKind::H264 | CodecKind::VoxlX264, 8) => self.pps = Some(unit),
             (CodecKind::H265, 32) => self.vps = Some(unit),
             (CodecKind::H265, 33) => self.sps = Some(unit),
             (CodecKind::H265, 34) => self.pps = Some(unit),
@@ -85,7 +85,7 @@ impl AnnexBParser {
 
     fn description_b64(&self) -> Option<String> {
         match self.codec {
-            CodecKind::H264 => {
+            CodecKind::H264 | CodecKind::VoxlX264 => {
                 let sps = self.sps.as_ref()?;
                 let pps = self.pps.as_ref()?;
                 Some(STANDARD.encode(avcc_from_sps_pps(sps, pps)))
@@ -150,7 +150,7 @@ fn ivf_keyframe(codec: CodecKind, data: &[u8]) -> bool {
         CodecKind::Vp8 => data.first().map(|byte| byte & 0x01 == 0).unwrap_or(false),
         CodecKind::Vp9 => data.first().map(|byte| byte & 0x04 == 0).unwrap_or(false),
         CodecKind::Av1 => av1_temporal_unit_is_keyframe(data),
-        CodecKind::H264 | CodecKind::H265 => false,
+        CodecKind::H264 | CodecKind::VoxlX264 | CodecKind::H265 => false,
     }
 }
 
@@ -271,7 +271,7 @@ fn nal_type(codec: CodecKind, data: &[u8]) -> Option<u8> {
     let payload = nal_payload(data);
     let first = *payload.first()?;
     Some(match codec {
-        CodecKind::H264 => first & 0x1f,
+        CodecKind::H264 | CodecKind::VoxlX264 => first & 0x1f,
         CodecKind::H265 => (first >> 1) & 0x3f,
         CodecKind::Vp8 | CodecKind::Vp9 | CodecKind::Av1 => return None,
     })
@@ -280,7 +280,7 @@ fn nal_type(codec: CodecKind, data: &[u8]) -> Option<u8> {
 fn is_aud(codec: CodecKind, nal_type: u8) -> bool {
     matches!(
         (codec, nal_type),
-        (CodecKind::H264, 9) | (CodecKind::H265, 35)
+        (CodecKind::H264 | CodecKind::VoxlX264, 9) | (CodecKind::H265, 35)
     )
 }
 
@@ -288,7 +288,7 @@ fn contains_keyframe(codec: CodecKind, data: &[u8]) -> bool {
     start_codes(data)
         .into_iter()
         .any(|idx| match nal_type(codec, &data[idx..]) {
-            Some(5) if codec == CodecKind::H264 => true,
+            Some(5) if matches!(codec, CodecKind::H264 | CodecKind::VoxlX264) => true,
             Some(19 | 20 | 21) if codec == CodecKind::H265 => true,
             _ => false,
         })
@@ -298,7 +298,7 @@ fn contains_vcl(codec: CodecKind, data: &[u8]) -> bool {
     start_codes(data)
         .into_iter()
         .any(|idx| match nal_type(codec, &data[idx..]) {
-            Some(1..=5) if codec == CodecKind::H264 => true,
+            Some(1..=5) if matches!(codec, CodecKind::H264 | CodecKind::VoxlX264) => true,
             Some(0..=31) if codec == CodecKind::H265 => true,
             _ => false,
         })
@@ -316,7 +316,7 @@ fn avcc_from_sps_pps(sps: &[u8], pps: &[u8]) -> Vec<u8> {
 
 fn sample_data(codec: CodecKind, sample: &[u8]) -> Vec<u8> {
     match codec {
-        CodecKind::H264 => annexb_sample_to_length_prefixed(sample),
+        CodecKind::H264 | CodecKind::VoxlX264 => annexb_sample_to_length_prefixed(sample),
         CodecKind::H265 => sample.to_vec(),
         CodecKind::Vp8 | CodecKind::Vp9 | CodecKind::Av1 => sample.to_vec(),
     }

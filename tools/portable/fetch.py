@@ -7,8 +7,6 @@ lock=json.loads((Path(__file__).parent/'sources.json').read_text())
 urls={
  'dbus.tar.xz':'https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz',
  'ffmpeg.tar.xz':'https://ffmpeg.org/releases/ffmpeg-7.1.3.tar.xz',
- 'libXfont.tar.bz2':'https://www.x.org/releases/individual/lib/libXfont-1.5.4.tar.bz2',
- 'libfontenc.tar.xz':'https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz',
  'libsndfile.tar.xz':'https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz',
  'opus.tar.gz':'https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz',
  'libXau.tar.xz':'https://www.x.org/releases/individual/lib/libXau-1.0.11.tar.xz',

@@ -6,6 +6,8 @@ use std::{ffi::OsString, path::PathBuf};
 #[serde(rename_all = "lowercase")]
 pub enum CodecKind {
     H264,
+    #[serde(rename = "voxlx264")]
+    VoxlX264,
     H265,
     Vp8,
     Vp9,
@@ -133,6 +135,7 @@ pub enum EncodePreference {
 impl EncodePreference {
     pub fn normalized_for_codec(self, codec: CodecKind) -> Self {
         match codec {
+            CodecKind::VoxlX264 => Self::Libx264,
             CodecKind::H264 => match self {
                 Self::Gpu
                 | Self::Cpu
@@ -212,7 +215,7 @@ impl EncodePreference {
 impl CodecKind {
     pub fn as_webcodec(self) -> &'static str {
         match self {
-            Self::H264 => "avc1.64001f",
+            Self::H264 | Self::VoxlX264 => "avc1.64001f",
             Self::H265 => "hvc1.1.6.L93.B0",
             Self::Vp8 => "vp8",
             Self::Vp9 => "vp09.00.10.08",
@@ -223,6 +226,7 @@ impl CodecKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::H264 => "H.264",
+            Self::VoxlX264 => "vixlx264",
             Self::H265 => "H.265",
             Self::Vp8 => "VP8",
             Self::Vp9 => "VP9",

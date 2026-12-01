@@ -1,0 +1,140 @@
+--- a/libavcodec/libx264.c
++++ b/libavcodec/libx264.c
+@@ -128,6 +128,8 @@
+     int roi_warned;
+ 
+     int mb_info;
++    int voxl_damage;
++    AVFrame *previous_frame;
+ } X264Context;
+ 
+ static void X264_log(void *p, int level, const char *fmt, va_list args)
+@@ -392,6 +394,67 @@
+     return 0;
+ }
+ 
++/* Compare visible samples only. Padding and unused stride bytes are not pixels. */
++static int voxl_plane_same(const AVFrame *frame, const AVFrame *previous,
++                           int plane, int x, int y, int width, int height)
++{
++    const uint8_t *a = frame->data[plane] + (ptrdiff_t)y * frame->linesize[plane] + x;
++    const uint8_t *b = previous->data[plane] + (ptrdiff_t)y * previous->linesize[plane] + x;
++
++    for (int row = 0; row < height; row++) {
++        if (memcmp(a, b, width))
++            return 0;
++        a += frame->linesize[plane];
++        b += previous->linesize[plane];
++    }
++    return 1;
++}
++
++static int voxl_region_same(const AVFrame *frame, const AVFrame *previous,
++                            int x, int y, int width, int height)
++{
++    return voxl_plane_same(frame, previous, 0, x, y, width, height) &&
++           voxl_plane_same(frame, previous, 1, x / 2, y / 2, width / 2, height / 2) &&
++           voxl_plane_same(frame, previous, 2, x / 2, y / 2, width / 2, height / 2);
++}
++
++static int setup_voxl_damage(X264Context *x4, x264_picture_t *pic,
++                             const AVFrame *frame)
++{
++    AVFrame *previous = x4->previous_frame;
++    int mb_width = MB_CEIL(frame->width);
++    int mb_height = MB_CEIL(frame->height);
++
++    if (!pic->prop.mb_info && previous->width == frame->width &&
++        previous->height == frame->height && previous->format == frame->format) {
++        uint8_t *map = av_malloc_array(mb_width, mb_height);
++        if (!map)
++            return AVERROR(ENOMEM);
++
++        for (int row = 0; row < mb_height; row++) {
++            int y = row * MB_SIZE;
++            int height = FFMIN(MB_SIZE, frame->height - y);
++            uint8_t *flags = map + row * mb_width;
++
++            if (voxl_region_same(frame, previous, 0, y, frame->width, height)) {
++                memset(flags, X264_MBINFO_CONSTANT, mb_width);
++                continue;
++            }
++            for (int column = 0; column < mb_width; column++) {
++                int x = column * MB_SIZE;
++                int width = FFMIN(MB_SIZE, frame->width - x);
++                flags[column] = voxl_region_same(frame, previous, x, y, width, height)
++                    ? X264_MBINFO_CONSTANT : 0;
++            }
++        }
++        pic->prop.mb_info = map;
++        pic->prop.mb_info_free = av_free;
++    }
++
++    av_frame_unref(previous);
++    return av_frame_ref(previous, frame);
++}
++
+ static int setup_roi(AVCodecContext *ctx, x264_picture_t *pic,
+                      const AVFrame *frame, const uint8_t *data, size_t size)
+ {
+@@ -599,6 +662,12 @@
+         }
+     }
+ 
++    if (x4->voxl_damage) {
++        ret = setup_voxl_damage(x4, pic, frame);
++        if (ret < 0)
++            goto fail;
++    }
++
+     *ppic = pic;
+     return 0;
+ 
+@@ -752,6 +821,9 @@
+         ret = x264_encoder_encode(x4->enc, &nal, &nnal, NULL, &pic_out);
+     } while (ret > 0 && x264_encoder_delayed_frames(x4->enc));
+ 
++    if (x4->previous_frame)
++        av_frame_unref(x4->previous_frame);
++
+     for (int i = 0; i < x4->nb_reordered_opaque; i++)
+         opaque_uninit(&x4->reordered_opaque[i]);
+ 
+@@ -764,6 +836,7 @@
+     X264Context *x4 = avctx->priv_data;
+ 
+     av_freep(&x4->sei);
++    av_frame_free(&x4->previous_frame);
+ 
+     for (int i = 0; i < x4->nb_reordered_opaque; i++)
+         opaque_uninit(&x4->reordered_opaque[i]);
+@@ -1411,6 +1484,20 @@
+ 
+     avctx->bit_rate = x4->params.rc.i_bitrate*1000LL;
+ 
++    if (x4->voxl_damage) {
++        if (avctx->pix_fmt != AV_PIX_FMT_YUV420P || x4->params.i_bframe ||
++            x4->params.b_interlaced || x4->params.b_fake_interlaced ||
++            (avctx->width & 1) || (avctx->height & 1)) {
++            av_log(avctx, AV_LOG_ERROR,
++                   "Voxl damage maps require even-size progressive 8-bit YUV420 with no B frames\n");
++            return AVERROR(EINVAL);
++        }
++        x4->params.analyse.b_mb_info = 1;
++        x4->previous_frame = av_frame_alloc();
++        if (!x4->previous_frame)
++            return AVERROR(ENOMEM);
++    }
++
+     x4->enc = x264_encoder_open(&x4->params);
+     if (!x4->enc)
+         return AVERROR_EXTERNAL;
+@@ -1501,6 +1588,8 @@
+ #define OFFSET(x) offsetof(X264Context, x)
+ #define VE AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_ENCODING_PARAM
+ static const AVOption options[] = {
++    { "voxl_damage", "Detect unchanged desktop macroblocks for patched x264",
++      OFFSET(voxl_damage), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, VE },
+     { "preset",        "Set the encoding preset (cf. x264 --fullhelp)",   OFFSET(preset),        AV_OPT_TYPE_STRING, { .str = "medium" }, 0, 0, VE},
+     { "tune",          "Tune the encoding params (cf. x264 --fullhelp)",  OFFSET(tune),          AV_OPT_TYPE_STRING, { 0 }, 0, 0, VE},
+     { "profile",       "Set profile restrictions (cf. x264 --fullhelp)",  OFFSET(profile_opt),       AV_OPT_TYPE_STRING, { 0 }, 0, 0, VE},

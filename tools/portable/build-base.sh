@@ -14,14 +14,6 @@ cd /build/opus-1.5.2
 ./configure --prefix=/out --disable-shared --enable-static --disable-doc --disable-extra-programs
 make -j4
 make install
-cd /build/libfontenc-1.1.8
-./configure --prefix=/out --disable-shared --enable-static --disable-devel-docs
-make -j4
-make install
-cd /build/libXfont-1.5.4
-./configure --prefix=/out --disable-shared --enable-static --disable-devel-docs --disable-freetype --without-bzip2 --disable-fc --enable-builtins
-make -j4
-make install
 cd /build/dbus-1.16.2
 python3 /build/patch-dbus.py /build/dbus-1.16.2
 meson setup /build/dbus-build --prefix=/out --default-library=static -Dprefer_static=true -Dc_link_args="$LDFLAGS" -Dapparmor=disabled -Dselinux=disabled -Dsystemd=disabled -Dx11_autolaunch=disabled -Dmodular_tests=disabled -Dauto_features=disabled -Dxml_docs=disabled -Ddoxygen_docs=disabled

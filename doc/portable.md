@@ -1,13 +1,14 @@
 # Aurora XRDC — portable Linux release
 
 Extract the archive and run `aurora` from any directory. The package contains the server,
-web client, TinyX, PulseAudio, D-Bus, FFmpeg, XTEST fallback, Aurora WM, and a small shell.
+web client, XLibre Xvfb, its XKB compiler and keymaps, PulseAudio, D-Bus, FFmpeg,
+XTEST fallback, Aurora WM, Aurora Files, and a small shell.
 There is no install step, package-manager call, service-manager call, or shared-library search.
 Run as an ordinary Linux user, not root. Keep the extracted directory together.
 
 ```sh
-tar -xzf aurora-xrdc-0.2.2-linux-x86_64.tar.gz
-cd aurora-xrdc-0.2.2-linux-x86_64
+tar -xzf aurora-xrdc-0.2.3-linux-x86_64.tar.gz
+cd aurora-xrdc-0.2.3-linux-x86_64
 # Use an existing private password file; restrict it to mode 600.
 ./aurora --passwd-file "$HOME/.config/aurora/password" --port 18443
 ```
@@ -24,10 +25,10 @@ in process arguments; password files are preferable. No default password is inst
 
 `--headless auto` first probes `DISPLAY`, or `:0` when DISPLAY is unset. A working X11/XTEST
 connection is required; an existing socket alone is not treated as success. When a private
-TinyX display is needed, Aurora uses the last three decimal digits of the server port
+Xvfb display is needed, Aurora uses the last three decimal digits of the server port
 (`--port 11220` -> `DISPLAY=:220`, `--port 9990` -> `:990`). Explicit `--display :N` overrides
 this mapping. A collision is an error rather than silently choosing a different display.
-The host's Xauthority is preserved. If access fails, a private TinyX memory framebuffer is
+The host's Xauthority is preserved. If access fails, a private XLibre memory framebuffer is
 started on that deterministic display. Use `--headless no` to require host X11 instead of falling back, or
 `--headless yes` to explicitly request a private desktop. Existing X sockets and lock
 files are never removed. The private server disables TCP and requires a random Xauthority
@@ -74,14 +75,16 @@ than the machine-wide `/dev/uinput` seat.
 ## Scope and requirements
 
 This archive is **Linux x86_64**, built for the baseline x86-64 CPU with runtime SIMD
-selection in codecs. It is not an ARM64 or universal Unix release. A Linux kernel with
+selection in codecs. The repository also vendors Linux ARM64 builds of Xvfb, xkbcomp,
+Aurora WM, and Aurora Files.
+The rest of the portable package is built and distributed for x86_64. A Linux kernel with
 UNIX sockets, shared memory, `/dev/null`, and `/dev/urandom`, and writable private runtime
 storage is needed. No target system libc or dynamic loader is needed. `/proc` improves
 system statistics but is not part of the shipped application.
 
-TinyX is a small software X11 fallback, not a replacement for a modern accelerated Xorg
-session: it lacks XKB, XInput2, GLX and modern desktop integration. Applications requiring
-those extensions need a host X server. The archive does not include a browser or an entire
+The bundled XLibre Xvfb build provides a software framebuffer and XKB support.
+Applications requiring hardware acceleration or GLX need a host X server.
+The archive does not include a browser or an entire
 Linux desktop distribution. Host NetworkManager, Bluetooth, power controls, `xdg-open`,
 PDF viewers and GPU drivers are optional desktop integrations, not bundled services.
 
@@ -90,6 +93,10 @@ from the normal archive because neither runtime uses it. Build with `--with-diag
 to include it.
 
 The bundled FFmpeg provides CPU H.264/H.265/VP8/VP9, AAC/Opus and desktop/audio capture.
+The **vixlx264** codec option uses a separate CPU-only H.264 build with
+[Voxl's x264 patches](https://github.com/tembo/voxl/tree/7510655fe1416b69a736f15027a0fe34a04cfc73/patches/x264).
+It compares consecutive planar frames and marks unchanged 16×16 blocks for x264.
+Its output uses the same H.264 browser decoder as the regular codec.
 Hardware encoders and AV1 encoders depend on an appropriate host FFmpeg/driver stack.
 Set `AURORA_FFMPEG=/absolute/path/to/ffmpeg` to opt into that host binary; otherwise the bundled static encoder is used.
 Virtual camera loopback requires an existing host v4l2loopback device; portable mode will
@@ -104,7 +111,7 @@ are stricter than copying a loader and shared libraries next to a supposedly sta
 
 In the source checkout, `./build-dist.sh` rebuilds the Rust release and creates the archive.
 Rust, a musl C compiler and Python 3.11+ are **build-host** tools only. The vendored helper
-rebuild scripts, source pins and licenses document their separate musl build. Runtime
+rebuild scripts, source pins and licenses document their static musl and glibc builds. Runtime
 startup never downloads anything. Original launchers are preserved in `tools/legacy/`
 for comparison; they are not used by the portable release.
 
@@ -116,7 +123,7 @@ fix DISPLAY/XAUTHORITY or explicitly choose a private fallback.
 
 `./test.sh` runs Rust unit tests, launch-script mapping tests, browser wheel-queue tests,
 syntax validation and the ELF audit rejection tests. A stricter compatibility check can be run
-with `sudo python3 tests/debian11_chroot_qa.py --archive .output/dist/aurora-xrdc-0.2.2-linux-x86_64.tar.gz --port 11220`; it downloads the official Debian 11 slim rootfs on the build host, disables DNS/package repositories inside the chroot, and verifies that Aurora runs without changing the Debian package database or apt cache. `python3 tests/helpers_smoke.py` tests the static X/audio helpers.
+with `sudo python3 tests/debian11_chroot_qa.py --archive .output/dist/aurora-xrdc-0.2.3-linux-x86_64.tar.gz --port 11220`; it downloads the official Debian 11 slim rootfs on the build host, disables DNS/package repositories inside the chroot, and verifies that Aurora runs without changing the Debian package database or apt cache. `python3 tests/helpers_smoke.py` tests the static X/audio helpers.
 The live test scripts operate only on an explicitly owned QA instance: set `.output/qa-release`
 to its extracted package and `.output/qa-session` to its printed session directory, place
 the QA password in `.output/qa-password` (mode 600), and use port 19990. Run
@@ -126,7 +133,11 @@ Browser tests need Playwright/Chromium on the test host. Lifecycle tests need bu
 sudo solely to construct and enter an empty root; the desktop inside runs as UID 1001.
 These test tools are never dependencies on the deployed server.
 
-To rebuild vendored helpers from pinned source archives/commits, run
+To rebuild only XLibre Xvfb and xkbcomp for both architectures, use Docker and run
+`sh tools/portable/rebuild-xlibre.sh /absolute/fresh/build-directory`.
+To rebuild the standalone Voxl encoder, run
+`sh tools/portable/rebuild-voxl-x264.sh /absolute/fresh/build-directory`.
+To rebuild all vendored helpers from pinned source archives/commits, run
 `sh tools/portable/rebuild-vendor.sh /absolute/fresh/build-directory` in the source checkout.
 The Alpine build-only package inventory is included with the notices. The source downloads
 are hash/revision checked; the distribution repository for build-only packages can evolve,

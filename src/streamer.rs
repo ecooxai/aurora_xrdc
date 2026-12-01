@@ -37,7 +37,7 @@ pub async fn start(
             };
             let frames = match config.codec {
                 CodecKind::Vp8 | CodecKind::Vp9 | CodecKind::Av1 => ivf.push(&buf[..read]),
-                CodecKind::H264 | CodecKind::H265 => h26x.push(&buf[..read]),
+                CodecKind::H264 | CodecKind::VoxlX264 | CodecKind::H265 => h26x.push(&buf[..read]),
             };
             for mut frame in frames {
                 frame.sequence = sequence;

@@ -28,7 +28,8 @@ use crate::{
     client_manager::{ClientManager, WebClientInfo},
     clipboard::{
         ClipboardHistoryEntry, ClipboardPayload, ensure_upload_dir, read_clipboard_history,
-        read_remote_clipboard, write_clipboard_history, write_remote_clipboard,
+        read_remote_clipboard, read_remote_selection_or_clipboard, write_clipboard_history,
+        write_remote_clipboard,
     },
     ffmpeg,
     media::MediaHub,
@@ -242,6 +243,13 @@ impl AuthTracker {
 #[derive(Debug, Deserialize)]
 struct AuthQuery {
     passwd: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RemoteClipboardQuery {
+    passwd: Option<String>,
+    #[serde(default)]
+    prefer_selection: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1221,7 +1229,7 @@ async fn stop_camera(
 
 async fn get_remote_clipboard(
     headers: HeaderMap,
-    Query(auth): Query<AuthQuery>,
+    Query(query): Query<RemoteClipboardQuery>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<ClipboardPayload>, (StatusCode, String)> {
     let session_token = cookie_session_token(&headers);
@@ -1229,13 +1237,16 @@ async fn get_remote_clipboard(
         .auth
         .require_passwd(
             &state.server.passwd,
-            auth.passwd.as_deref(),
+            query.passwd.as_deref(),
             session_token.as_deref(),
         )
         .await?;
-    let payload = read_remote_clipboard(&state.server.display)
-        .await
-        .map_err(internal_error)?;
+    let payload = if query.prefer_selection {
+        read_remote_selection_or_clipboard(&state.server.display).await
+    } else {
+        read_remote_clipboard(&state.server.display).await
+    }
+    .map_err(internal_error)?;
     Ok(Json(payload))
 }
 

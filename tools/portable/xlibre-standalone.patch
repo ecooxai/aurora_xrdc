@@ -1,0 +1,132 @@
+diff --git a/hw/vfb/InitOutput.c b/hw/vfb/InitOutput.c
+index 83452ab..6e68d0f 100644
+--- a/hw/vfb/InitOutput.c
++++ b/hw/vfb/InitOutput.c
+@@ -354,6 +354,13 @@ ddxProcessArgument(int argc, char *argv[], int i)
+                        argv[i + 2], screenNum);
+         }
+ 
++        /* CRTCs are initialized before the explicit screen size is parsed. */
++        vfbScreenInfoPtr screen = &vfbScreens[screenNum];
++        for (int crtc = 0; crtc < screen->numCrtcs; ++crtc) {
++            screen->crtcs[crtc].width = screen->width;
++            screen->crtcs[crtc].height = screen->height;
++        }
++
+         lastScreen = screenNum;
+         return 3;
+     }
+diff --git a/os/osdep.h b/os/osdep.h
+index 44652c7..d65355d 100644
+--- a/os/osdep.h
++++ b/os/osdep.h
+@@ -146,6 +146,7 @@ static inline void *Fopen(const char *a, const char *b) { return fopen(a,b); }
+ #else /* WIN32 */
+ 
+ void *Popen(const char *, const char *);
++void *PopenArgs(char *const [], const char *);
+ void *Fopen(const char *, const char *);
+ int Fclose(void *f);
+ int Pclose(void *f);
+diff --git a/os/utils.c b/os/utils.c
+index b4c0cc9..9400b64 100644
+--- a/os/utils.c
++++ b/os/utils.c
+@@ -1032,8 +1032,8 @@ static struct pid {
+     int pid;
+ } *pidlist;
+ 
+-void *
+-Popen(const char *command, const char *type)
++static void *
++PopenWithArgs(const char *command, const char *type, char *const argv[])
+ {
+     struct pid *cur;
+     FILE *iop;
+@@ -1095,7 +1095,10 @@ Popen(const char *command, const char *type)
+             }
+             close(pdes[1]);
+         }
+-        execl("/bin/sh", "sh", "-c", command, (char *) NULL);
++        if (argv)
++            execv(command, argv);
++        else
++            execl("/bin/sh", "sh", "-c", command, (char *) NULL);
+         _exit(127);
+     }
+ 
+@@ -1135,6 +1138,18 @@ Popen(const char *command, const char *type)
+     return iop;
+ }
+ 
++void *
++Popen(const char *command, const char *type)
++{
++    return PopenWithArgs(command, type, NULL);
++}
++
++void *
++PopenArgs(char *const argv[], const char *type)
++{
++    return PopenWithArgs(argv[0], type, argv);
++}
++
+ /* fopen that drops privileges */
+ void *
+ Fopen(const char *file, const char *type)
+diff --git a/xkb/ddxLoad.c b/xkb/ddxLoad.c
+index 7492994..065bec9 100644
+--- a/xkb/ddxLoad.c
++++ b/xkb/ddxLoad.c
+@@ -111,6 +111,43 @@ typedef void (*xkbcomp_buffer_callback)(FILE *out, void *userdata);
+ static char *
+ RunXkbComp(xkbcomp_buffer_callback callback, void *userdata)
+ {
++#ifndef WIN32
++    char compiler[PATH_MAX];
++    char directory[PATH_MAX];
++    char output[PATH_MAX];
++    char keymap[PATH_MAX];
++    char warning_level[4];
++    char *args[] = {
++        compiler, "-w", warning_level, directory, "-xkm", "-", output, NULL
++    };
++    char xkm_output_dir[PATH_MAX] = { 0 };
++    FILE *out;
++
++    OutputDirectory(xkm_output_dir, sizeof(xkm_output_dir));
++    if (!xkm_output_dir[0] ||
++        snprintf(compiler, sizeof(compiler), "%s/xkbcomp", XkbBinDirectory) >= sizeof(compiler) ||
++        snprintf(directory, sizeof(directory), "-R%s", XkbBaseDirectory) >= sizeof(directory) ||
++        snprintf(keymap, sizeof(keymap), "server-%s", display) >= sizeof(keymap) ||
++        snprintf(output, sizeof(output), "%s%s.xkm", xkm_output_dir, keymap) >= sizeof(output)) {
++        LogMessage(X_ERROR, "XKB: Could not determine compiler or keymap path\n");
++        return NULL;
++    }
++    snprintf(warning_level, sizeof(warning_level), "%u",
++             xkbDebugFlags < 2 ? 1 : xkbDebugFlags > 10 ? 10 : xkbDebugFlags);
++
++    out = PopenArgs(args, "w");
++    if (!out) {
++        LogMessage(X_ERROR, "XKB: Could not invoke %s\n", compiler);
++        return NULL;
++    }
++    callback(out, userdata);
++    if (Pclose(out) != 0) {
++        LogMessage(X_ERROR, "XKB: Could not compile keymap %s\n", keymap);
++        return NULL;
++    }
++
++    return strdup(keymap);
++#else
+     FILE *out;
+     char *buf = NULL;
+     char keymap[PATH_MAX] = { 0 };
+@@ -217,6 +254,7 @@ RunXkbComp(xkbcomp_buffer_callback callback, void *userdata)
+     }
+     free(buf);
+     return NULL;
++#endif
+ }
+ 
+ typedef struct {

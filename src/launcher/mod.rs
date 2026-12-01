@@ -270,7 +270,7 @@ pub fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.first().is_some_and(|s| s == "--help" || s == "-h") {
         println!(
-            "Aurora portable X11 remote desktop\n\n./aurora --passwd-file /private/password --port 18443\n\n--headless auto|yes|no    Prefer DISPLAY/:0; TinyX fallback (default auto)\n--audio auto|yes|no       Prefer host PulseAudio/PipeWire; private fallback\n--dbus auto|yes|no        Prefer host session bus; private fallback\n--https yes|no           Native TLS (default yes); use no behind HTTPS proxy\n--localhost yes|no       Restrict TCP bind (default no)\n--display :N             Existing display, or exact private display in headless mode\n--launcher none|COMMAND  Override private desktop launcher\n--state-dir PATH         Private per-run logs/runtime parent (mode 700)\n--passwd TEXT            Alternative to --passwd-file (visible in initial argv)\n--probe-display :N       Check X11 and XTEST without starting services\n--version               Print version\n\nNo root, service manager, shell, or runtime package installation is required.\nFallbacks never replace or stop host services. Audio yes / D-Bus yes force private services.\nTinyX provides a software X11 desktop, not XKB/XInput/GLX. Private TinyX defaults to :PORT_LAST_3 (11220 -> :220); --display overrides it. Camera loopback/GPU require host drivers."
+            "Aurora portable X11 remote desktop\n\n./aurora --passwd-file /private/password --port 18443\n\n--headless auto|yes|no    Prefer DISPLAY/:0; XLibre Xvfb fallback (default auto)\n--audio auto|yes|no       Prefer host PulseAudio/PipeWire; private fallback\n--dbus auto|yes|no        Prefer host session bus; private fallback\n--https yes|no           Native TLS (default yes); use no behind HTTPS proxy\n--localhost yes|no       Restrict TCP bind (default no)\n--display :N             Existing display, or exact private display in headless mode\n--launcher none|COMMAND  Override private desktop launcher\n--state-dir PATH         Private per-run logs/runtime parent (mode 700)\n--passwd TEXT            Alternative to --passwd-file (visible in initial argv)\n--probe-display :N       Check X11 and XTEST without starting services\n--version               Print version\n\nNo root, service manager, shell, or runtime package installation is required.\nFallbacks never replace or stop host services. Audio yes / D-Bus yes force private services.\nXLibre Xvfb provides a software X11 desktop. Private displays default to :PORT_LAST_3 (11220 -> :220); --display overrides it. Camera loopback/GPU require host drivers."
         );
         return Ok(());
     }
@@ -305,7 +305,8 @@ pub fn run() -> Result<()> {
     let arch = env::consts::ARCH;
     let bin = root.join("vendor").join(arch).join("bin");
     for name in [
-        "Xtiny",
+        "Xvfb",
+        "xkbcomp",
         "pulseaudio",
         "pactl",
         "dbus-daemon",
@@ -423,10 +424,12 @@ pub fn run() -> Result<()> {
         private_write(&auth, &auth_record(&display, &random_bytes(16)?)?)?;
         set(&mut p.env, "XAUTHORITY", auth.as_os_str());
         set(&mut p.env, "VIBE_RDESK_HEADLESS_DISPLAY_ACTIVE", "1");
-        let mut c = p.command(bin.join("Xtiny"));
+        let mut c = p.command(bin.join("Xvfb"));
+        c.current_dir(&bin).env("XDG_RUNTIME_DIR", &p.directory);
         c.args([
             &display,
             "-screen",
+            "0",
             "1280x720x24",
             "-nolisten",
             "tcp",
@@ -434,13 +437,12 @@ pub fn run() -> Result<()> {
             "built-ins",
             "-s",
             "0",
-            "-noreset",
             "-auth",
         ])
         .arg(&auth);
-        p.spawn("tinyx", c)?;
-        wait_ready(&mut p, "TinyX", |p| x_probe(p, &exe, &display))?;
-        println!("[aurora] X11: private TinyX {display}");
+        p.spawn("xvfb", c)?;
+        wait_ready(&mut p, "XLibre Xvfb", |p| x_probe(p, &exe, &display))?;
+        println!("[aurora] X11: private XLibre Xvfb {display}");
         display
     };
     set(&mut p.env, "DISPLAY", display.as_str());
@@ -625,6 +627,7 @@ pub fn run() -> Result<()> {
         serde_json::to_string_pretty(&runtime)?.as_bytes(),
     )?;
     let mut c = p.command(server);
+    c.env("VIBE_RDESK_LAUNCHER_PID", std::process::id().to_string());
     c.arg("--passwd-file")
         .arg(&password_file)
         .arg("--port")

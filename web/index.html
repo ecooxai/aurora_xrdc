@@ -23,6 +23,9 @@
                overlaid on the canvas. pointer-events are disabled so all input
                still targets the canvas underneath. -->
           <video id="screen-video" class="screen-video hidden" playsinline muted></video>
+          <svg id="remote-pointer" class="remote-pointer hidden" viewBox="0 0 18 24" aria-hidden="true">
+            <path d="M1 1v18l5-5 4 8 4-2-4-8h7z" />
+          </svg>
           <audio id="screen-audio" class="hidden"></audio>
         </div>
         <div id="status" class="status-pill">Connecting...</div>
@@ -36,8 +39,8 @@
         </div>
       </section>
 
-      <section class="bottom-dock">
-        <div class="tool-dock" aria-label="Session tools">
+      <section id="bottom-dock" class="bottom-dock">
+        <div id="tool-dock" class="tool-dock" role="group" aria-label="Session tools">
           <div class="dock-menu-anchor">
             <button id="mic-toggle" class="tool-toggle" type="button" aria-label="Choose microphone" aria-pressed="false" aria-haspopup="menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -228,8 +231,20 @@
               <path d="M8 16.5h8" />
             </svg>
           </button>
+          <button id="dock-copy" class="tool-toggle" type="button" aria-label="Copy from remote desktop" title="Copy from remote desktop">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="8" y="8" width="12" height="12" rx="2" />
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+            </svg>
+          </button>
+          <button id="dock-paste" class="tool-toggle" type="button" aria-label="Paste to remote desktop" title="Paste to remote desktop">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="4" rx="1" />
+              <path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 13h8m-4-3 4 3-4 3" />
+            </svg>
+          </button>
           <details id="control-panel" class="control-panel">
-            <summary id="control-trigger" class="tool-toggle control-toggle" aria-label="More controls">
+            <summary id="control-trigger" class="tool-toggle control-toggle" aria-label="More controls" title="More controls" aria-controls="control-menu">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M5 12h.01M12 12h.01M19 12h.01" />
               </svg>
@@ -320,10 +335,12 @@
                   <article class="metric-card">
                     <span class="metric-label">CPU</span>
                     <strong id="status-cpu" class="metric-value">--</strong>
+                    <span class="metric-meta">Host / Aurora</span>
                   </article>
                   <article class="metric-card">
                     <span class="metric-label">RAM</span>
                     <strong id="status-ram" class="metric-value">--</strong>
+                    <span class="metric-meta">Host / Aurora</span>
                   </article>
                   <article class="metric-card">
                     <span class="metric-label">Swap</span>
@@ -460,6 +477,7 @@
                     <div id="codec-group" class="radio-group" role="radiogroup" aria-label="Codec"></div>
                     <select id="codec" class="hidden" aria-hidden="true" tabindex="-1">
                       <option value="h264" selected>H.264</option>
+                      <option value="voxlx264">vixlx264</option>
                       <option value="h265">H.265</option>
                       <option value="vp8">VP8</option>
                       <option value="vp9">VP9</option>
@@ -535,7 +553,6 @@
               </section>
             </div>
           </details>
-          <button id="control-quick-tab" class="tool-toggle control-quick-tab" type="button" aria-label="Open Status" title="Status"></button>
         </div>
       </section>
     </main>

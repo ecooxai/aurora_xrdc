@@ -10,7 +10,7 @@ port 9990 and `:220` for port 11220. Set `AURORA_DEV_SKIP_BUILD=1` to reuse an e
 release; `AURORA_DEV_PORT` changes the default port. An explicit CLI port wins.
 
 **Production:** `./run.sh --passwd-file /private/password --port 18443`.
-Prefers an accessible host display/audio/session bus. `--headless yes` forces TinyX,
+Prefers an accessible host display/audio/session bus. `--headless yes` forces XLibre Xvfb,
 `--headless no` requires host X11, and `--display :N` overrides the private display.
 The private display is otherwise port modulo 1000. Collisions fail; never kill arbitrary
 port owners, delete X locks, start an unauthenticated Xvfb or stop unrelated host services.

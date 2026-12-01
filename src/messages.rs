@@ -42,8 +42,10 @@ pub enum ServerMessage {
         encoder_mode: &'static str,
         codec: CodecKind,
         cpu_usage: f32,
+        aurora_cpu_usage: Option<f32>,
         memory_used_mb: u64,
         memory_total_mb: u64,
+        aurora_memory_mb: Option<u64>,
         swap_used_mb: u64,
         swap_total_mb: u64,
         net_tx_kbps: f32,
@@ -53,6 +55,10 @@ pub enum ServerMessage {
     Pong {
         seq: u64,
         server_time_ms: u64,
+    },
+    PointerPosition {
+        x: i16,
+        y: i16,
     },
     Error {
         code: &'static str,

@@ -69,13 +69,13 @@ with (OUT/'clean-root.log').open('w') as log:
         ready(p,19992)
         directory=max((clean/'state').glob('session-*'),key=lambda p:p.stat().st_mtime);runtime=json.loads((directory/'session.json').read_text())
         assert runtime['private_x11']
-        assert set(f.name for f in directory.glob('*.log'))=={'tinyx.log','pulseaudio.log','dbus.log','desktop.log','server.log'}
+        assert set(f.name for f in directory.glob('*.log'))=={'xvfb.log','pulseaudio.log','dbus.log','desktop.log','server.log'}
         cmd=['sudo','chroot','--userspec=1001:1001',str(clean),'/opt/aurora/vendor/x86_64/bin/busybox','env','-i',
             'DBUS_SESSION_BUS_ADDRESS='+runtime['DBUS_SESSION_BUS_ADDRESS'],'/opt/aurora/vendor/x86_64/bin/dbus-send',
             '--session','--print-reply','--dest=org.freedesktop.DBus','/','org.freedesktop.DBus.Peer.GetMachineId']
         machine_reply=subprocess.run(cmd,capture_output=True,text=True,timeout=3)
         assert machine_reply.returncode==0,machine_reply.stderr
-        results['clean-root']={'healthy':True,'installed_runtime_packages':0,'shared_library_directories':0,'host_shell_absent':True,'dbus_machine_id_works':True,'fallbacks':['TinyX','PulseAudio','D-Bus','Aurora WM'],'display':runtime['DISPLAY']}
+        results['clean-root']={'healthy':True,'installed_runtime_packages':0,'shared_library_directories':0,'host_shell_absent':True,'dbus_machine_id_works':True,'fallbacks':['XLibre Xvfb','PulseAudio','D-Bus','Aurora WM'],'display':runtime['DISPLAY']}
     finally:stop(p)
 results['clean-root']['owned_services_stopped']=True
 print('clean-root',results['clean-root'],flush=True)

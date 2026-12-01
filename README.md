@@ -1,7 +1,7 @@
 # Portable release
 
 A zero-install **Linux x86_64** release is available via `./build-dist.sh` and the generated
-`.output/dist/aurora-xrdc-0.2.2-linux-x86_64.tar.gz`. Extract it and run `./aurora --passwd-file /private/password`.
+`.output/dist/aurora-xrdc-0.2.3-linux-x86_64.tar.gz`. Extract it and run `./aurora --passwd-file /private/password`.
 It prefers host X11/audio/session D-Bus and starts private static fallbacks only when needed.
 See [portable usage, security, build and limitations](doc/portable.md). Original development notes follow.
 
@@ -22,10 +22,14 @@ bash run.sh --passwd passwd --port 18443 --https yes --headless no
 Run the development server with automatic rebuilds and a generated self-signed HTTPS certificate:
 
 ```bash
-bash dev.sh --passwd passwd
+bash dev.sh --watch --passwd passwd
 ```
 
 Open the HTTPS URL printed at startup. Replace `passwd` with your server password. `run.sh` and `dev.sh` show these startup commands and wait three seconds before continuing.
+
+Watch mode rebuilds when server code, web assets, or other build inputs change. A
+successful build restarts the desktop and disconnects its clients. If the build
+fails, the running desktop stays available until the next successful build.
 
 ## Features
 

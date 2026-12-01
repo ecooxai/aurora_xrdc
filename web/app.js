@@ -60,6 +60,7 @@ const SETTINGS_RECONNECT_DELAY_MS = 3000;
 const CLIPBOARD_IMAGE_LIMIT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_CODEC_OPTIONS = [
   { value: "h264", label: "H.264" },
+  { value: "voxlx264", label: "vixlx264" },
   { value: "h265", label: "H.265" },
   { value: "vp8", label: "VP8" },
   { value: "vp9", label: "VP9" },
@@ -277,6 +278,8 @@ const state = {
 const status = $("status");
 const viewportCard = $("viewport-card");
 const canvas = $("screen");
+const remotePointer = $("remote-pointer");
+let remotePointerPosition = null;
 const screenVideo = $("screen-video");
 const screenAudio = $("screen-audio");
 let ctx = null;
@@ -290,7 +293,12 @@ const authInput = $("auth-passwd");
 const authError = $("auth-error");
 const controlPanel = $("control-panel");
 const controlTrigger = $("control-trigger");
-const controlQuickTab = $("control-quick-tab");
+const controlMenu = $("control-menu");
+const bottomDock = $("bottom-dock");
+const toolDock = $("tool-dock");
+const dockPaste = $("dock-paste");
+const dockActions = Array.from(controlMenu.children);
+let promotedDockAction = null;
 const transferPanel = $("transfer-panel");
 const audioPanel = $("audio-panel");
 const errorPanel = $("error-panel");
@@ -452,6 +460,7 @@ const PERFORMANCE_PRESETS = {
 };
 const VIDEO_CODEC_STRINGS = {
   h264: "avc1.64001f",
+  voxlx264: "avc1.64001f",
   h265: "hvc1.1.6.L93.B0",
   vp8: "vp8",
   vp9: "vp09.00.10.08",
@@ -542,8 +551,10 @@ function formatMemoryUsage(usedMb, totalMb) {
 
 function renderStatusMetrics({
   cpu_usage,
+  aurora_cpu_usage,
   memory_used_mb,
   memory_total_mb,
+  aurora_memory_mb,
   swap_used_mb,
   swap_total_mb,
   net_tx_kbps,
@@ -551,8 +562,12 @@ function renderStatusMetrics({
   capture_fps,
   client_count,
 } = {}) {
-  statusCpu.textContent = formatPercent(cpu_usage);
-  statusRam.textContent = formatMemoryUsage(memory_used_mb, memory_total_mb);
+  statusCpu.textContent = `${formatPercent(cpu_usage)} / ${formatPercent(aurora_cpu_usage)}`;
+  const memoryPercent = (usedMb) => (
+    Number.isFinite(usedMb) && memory_total_mb > 0 ? 100 * usedMb / memory_total_mb : NaN
+  );
+  statusRam.textContent = `${formatPercent(memoryPercent(memory_used_mb))} / ${formatPercent(memoryPercent(aurora_memory_mb))}`;
+  statusRam.title = `Host: ${formatMemoryUsage(memory_used_mb, memory_total_mb)}. Aurora process tree: ${Number.isFinite(aurora_memory_mb) ? `${aurora_memory_mb} MB RSS` : "unavailable"}.`;
   statusSwap.textContent = formatMemoryUsage(swap_used_mb, swap_total_mb);
   renderLatencyMetric();
   renderAudioBufferMetric();
@@ -678,6 +693,7 @@ function currentVideoRenderHeight() {
 }
 
 function renderViewMetrics() {
+  renderRemotePointer();
   const rect = canvas.getBoundingClientRect();
   const renderWidth = currentVideoRenderWidth();
   const renderHeight = currentVideoRenderHeight();
@@ -695,6 +711,17 @@ function renderViewMetrics() {
     ? "Viewport"
     : `${Math.round(state.viewZoomPercent)}%`;
   syncZoomButtons();
+}
+
+function renderRemotePointer() {
+  const position = remotePointerPosition;
+  remotePointer.classList.toggle("hidden", !position);
+  canvas.classList.toggle("has-remote-pointer", Boolean(position));
+  if (!position) return;
+  const x = canvas.offsetLeft + canvas.clientWidth * position.x / videoSurfaceWidth();
+  const y = canvas.offsetTop + canvas.clientHeight * position.y / videoSurfaceHeight();
+  remotePointer.style.left = `${x}px`;
+  remotePointer.style.top = `${y}px`;
 }
 
 function applyCanvasZoom() {
@@ -746,7 +773,10 @@ function videoSurfaceHeight() {
 }
 
 function adjustZoom(deltaPercent) {
-  const nextZoom = clampZoomPercent(state.viewZoomPercent + deltaPercent);
+  const step = Math.abs(deltaPercent);
+  const zoomSteps = state.viewZoomPercent / step;
+  const nextStep = deltaPercent > 0 ? Math.floor(zoomSteps) + 1 : Math.ceil(zoomSteps) - 1;
+  const nextZoom = clampZoomPercent(nextStep * step);
   if (nextZoom === state.viewZoomPercent) {
     syncZoomButtons();
     return;
@@ -802,21 +832,55 @@ function setCanvasDisplayWindowSize() {
   setCanvasDisplayWidth(window.innerWidth, "window");
 }
 
-function controlTabLabel(tabName) {
-  const button = tabButtons.find((item) => item.dataset.tabTarget === tabName);
-  return button?.getAttribute("aria-label") || button?.title || "Controls";
-}
+function layoutDockActions() {
+  const style = getComputedStyle(toolDock);
+  const gap = parseFloat(style.columnGap);
+  const chrome = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+    + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+  const buttonWidth = parseFloat(getComputedStyle(dockPaste).width);
+  const capacity = Math.floor((bottomDock.clientWidth - chrome + gap) / (buttonWidth + gap));
+  const fixedCount = Array.from(toolDock.children).filter((item) => (
+    item !== controlPanel && !dockActions.includes(item) && !item.classList.contains("hidden")
+  )).length;
+  const hasOverflow = capacity < fixedCount + dockActions.length;
+  const order = hasOverflow && promotedDockAction
+    ? [promotedDockAction, ...dockActions.filter((button) => button !== promotedDockAction)]
+    : dockActions;
+  const directCount = hasOverflow ? Math.max(0, capacity - fixedCount - 1) : dockActions.length;
+  const focused = document.activeElement;
 
-function syncControlQuickTab(tabName = state.lastControlTab) {
-  if (!controlQuickTab) return;
-  const tabButton = tabButtons.find((button) => button.dataset.tabTarget === tabName) || tabButtons[0];
-  const menuButton = controlMenuTabButtons.find((button) => button.dataset.controlTab === tabName);
-  const iconSource = tabButton?.querySelector("svg") || menuButton?.querySelector("svg");
-  if (!tabButton || !iconSource) return;
-  controlQuickTab.replaceChildren(iconSource.cloneNode(true));
-  const label = controlTabLabel(tabButton.dataset.tabTarget || tabName);
-  controlQuickTab.title = label;
-  controlQuickTab.setAttribute("aria-label", `Open ${label}`);
+  const direct = order.slice(0, directCount);
+  const overflow = order.slice(directCount);
+  let anchor = controlPanel;
+  for (const button of direct.slice().reverse()) {
+    button.classList.remove("control-menu-item");
+    button.classList.add("tool-toggle", "dock-control");
+    button.removeAttribute("role");
+    if (button.parentElement !== toolDock || button.nextElementSibling !== anchor) {
+      toolDock.insertBefore(button, anchor);
+    }
+    anchor = button;
+  }
+  anchor = null;
+  for (const button of overflow.slice().reverse()) {
+    button.classList.remove("tool-toggle", "dock-control");
+    button.classList.add("control-menu-item");
+    button.setAttribute("role", "menuitem");
+    if (button.parentElement !== controlMenu || button.nextElementSibling !== anchor) {
+      controlMenu.insertBefore(button, anchor);
+    }
+    anchor = button;
+  }
+  controlPanel.classList.toggle("has-overflow", hasOverflow);
+  if (!hasOverflow && controlPanel.open && !controlPanel.classList.contains("is-card-open")) {
+    controlPanel.open = false;
+  }
+  if (focused === controlTrigger && !hasOverflow) {
+    direct[0]?.focus({ preventScroll: true });
+  } else if (dockActions.includes(focused) && focused !== document.activeElement) {
+    const target = direct.includes(focused) || controlMenu.offsetWidth ? focused : controlTrigger;
+    target.focus({ preventScroll: true });
+  }
 }
 
 function setActiveTab(tabName) {
@@ -834,7 +898,6 @@ function setActiveTab(tabName) {
     panel.classList.toggle("is-active", active);
     panel.hidden = !active;
   }
-  syncControlQuickTab(tabName);
   renderViewMetrics();
 }
 
@@ -859,6 +922,7 @@ function syncFullscreenToggle() {
   fullscreenToggle.classList.toggle("is-active", active);
   fullscreenToggle.setAttribute("aria-pressed", active ? "true" : "false");
   fullscreenToggle.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+  fullscreenToggle.title = fullscreenToggle.getAttribute("aria-label");
   const label = fullscreenToggle.querySelector("span");
   if (label) {
     label.textContent = active ? "Exit Fullscreen" : "Fullscreen";
@@ -1829,6 +1893,7 @@ function renderCameraToggle() {
   cameraToggle.classList.toggle("is-pending", state.cameraStarting);
   cameraToggle.setAttribute("aria-pressed", state.cameraEnabled ? "true" : "false");
   cameraToggle.setAttribute("aria-label", state.cameraEnabled ? "Disable camera uplink" : "Enable camera uplink");
+  cameraToggle.title = cameraToggle.getAttribute("aria-label");
 }
 
 function applySettings(settings) {
@@ -1945,6 +2010,9 @@ function defaultEncodePreferenceForCodec(codec) {
 }
 
 function defaultEncodeOptionsForCodec(codec) {
+  if (codec === "voxlx264") {
+    return [{ value: "libx264", label: "Voxl x264 (CPU)" }];
+  }
   if (codec === "h265") {
     return [
       { value: "hevc_nvenc", label: "hevc_nvenc" },
@@ -2003,6 +2071,7 @@ function encodeOptionsForCodec(codec) {
 }
 
 function normalizeEncodePreferenceForCodec(value, codec) {
+  if (codec === "voxlx264") return "libx264";
   const preferred = KNOWN_ENCODE_PREFERENCE_VALUES.has(value)
     ? value
     : defaultEncodePreferenceForCodec(codec);
@@ -3408,6 +3477,8 @@ async function connect() {
       state.codecString = videoCodecSupport.codecString;
     }
     state.frameCount = 0;
+    state.statsLastFrameCount = 0;
+    state.statsLastFrameAt = 0;
     state.bytesReceived = 0;
     state.netWindowBytes = 0;
     state.netKbps = 0;
@@ -3502,6 +3573,8 @@ async function connect() {
 
 function closeConnection({ manual = true, preserveStatus = false, keepCameraEnabled = false } = {}) {
   state.manualDisconnect = manual;
+  remotePointerPosition = null;
+  renderRemotePointer();
   clearReconnectTimer();
   clearSettingsReconnectTimer();
   clearAutoDisconnectTimer();
@@ -3674,6 +3747,11 @@ function handleServerMessage(message) {
       state.audioConfigKey = "";
     }
     setEncoderStatus(`${message.active_encoder || "ready"} ${message.encoder_mode || ""}`.trim());
+  } else if (message.type === "pointer_position") {
+    if (Number.isFinite(message.x) && Number.isFinite(message.y)) {
+      remotePointerPosition = message;
+      renderRemotePointer();
+    }
   } else if (message.type === "stats") {
     setEncoderStatus(`${message.active_encoder || "ready"} ${message.encoder_mode || ""}`.trim());
     renderStatusMetrics(message);
@@ -6292,19 +6370,24 @@ async function readLocalClipboard() {
   const payload = { text: null, image_png_b64: null };
   if (!navigator.clipboard?.read) {
     if (navigator.clipboard?.readText) {
-      const text = await navigator.clipboard.readText().catch(() => "");
+      const text = await navigator.clipboard.readText();
       if (text) payload.text = text;
     }
     return payload;
   }
   const items = await navigator.clipboard.read();
   for (const item of items) {
-    if (!payload.image_png_b64 && item.types.includes("image/png")) {
-      const blob = await item.getType("image/png");
-      if (blob.size > CLIPBOARD_IMAGE_LIMIT_BYTES) {
+    const imageType = item.types.includes("image/png")
+      ? "image/png" : item.types.find((type) => type.startsWith("image/"));
+    if (!payload.image_png_b64 && imageType) {
+      const source = await item.getType(imageType);
+      const png = source.size <= CLIPBOARD_IMAGE_LIMIT_BYTES
+        ? (imageType === "image/png" ? source : await clipboardImageToPng(source))
+        : null;
+      if (!png || png.size > CLIPBOARD_IMAGE_LIMIT_BYTES) {
         showToast("clipboard_image_too_large", "Clipboard image is too large to paste remotely");
       } else {
-        payload.image_png_b64 = await blobToBase64(blob);
+        payload.image_png_b64 = await blobToBase64(png);
       }
     }
     if (!payload.text) {
@@ -6320,6 +6403,19 @@ async function readLocalClipboard() {
     if (text) payload.text = text;
   }
   return payload;
+}
+
+async function clipboardImageToPng(source) {
+  const bitmap = await createImageBitmap(source);
+  try {
+    const image = document.createElement("canvas");
+    image.width = bitmap.width;
+    image.height = bitmap.height;
+    image.getContext("2d").drawImage(bitmap, 0, 0);
+    return await new Promise((resolve) => image.toBlob(resolve, "image/png"));
+  } finally {
+    bitmap.close();
+  }
 }
 
 async function refreshLocalClipboard() {
@@ -6367,27 +6463,48 @@ async function pasteLocalClipboardToRemote() {
     setStatus("Focus window before reading clipboard");
     return;
   }
-  const payload = await refreshLocalClipboard();
-  if (!payload.text && !payload.image_png_b64) {
-    showToast("local_clipboard_empty", "Local clipboard is empty");
-    return;
+  try {
+    const payload = updateClipboardState("local", await readLocalClipboard(), { announce: true });
+    if (!hasClipboardContent(payload)) {
+      showToast("local_clipboard_empty", "Local clipboard has no text or image to paste");
+      return;
+    }
+    sendPasteClipboard(payload);
+    showToast("paste_sent", "Local clipboard pasted on the server");
+  } catch (error) {
+    showToast("local_clipboard_read_failed", error.message || String(error));
   }
-  sendPasteClipboard(payload);
-  showToast("paste_sent", "Local clipboard pasted on the server");
 }
 
-async function copyRemoteClipboardToLocal() {
-  if (!state.remoteClipboard.text && !state.remoteClipboard.image_png_b64) {
-    requestRemoteClipboard();
+async function copyRemoteClipboardToLocal({ preferSelection = false } = {}) {
+  if (!isConnected()) {
+    showToast("copy_unavailable", "Connect to the server first");
+    return;
+  }
+  if (!canUseBrowserClipboard()) {
+    setStatus("Focus window before copying");
     return;
   }
   try {
-    const copied = await writeLocalClipboard(state.remoteClipboard);
+    const url = apiUrl("/api/clipboard/remote");
+    if (preferSelection) url.searchParams.set("prefer_selection", "true");
+    const response = await fetch(url, { credentials: "include", cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(await response.text() || "Failed to read the remote clipboard");
+    }
+    const payload = normalizeClipboardPayload(await response.json());
+    if (!hasClipboardContent(payload)) {
+      showToast("remote_clipboard_empty", preferSelection
+        ? "No remote selection or clipboard content" : "Remote clipboard is empty");
+      return;
+    }
+    const copied = await writeLocalClipboard(payload);
     if (!copied) {
       setStatus("Focus window before copying");
       return;
     }
-    showToast("clipboard_copied", "Remote clipboard copied locally");
+    if (!preferSelection) updateClipboardState("remote", payload);
+    showToast("clipboard_copied", "Copied from the remote desktop");
   } catch (error) {
     if (isClipboardFocusError(error)) {
       setStatus("Focus window before copying");
@@ -6537,23 +6654,42 @@ function initControls() {
       setActiveTab(button.dataset.tabTarget || "status");
     });
   }
-  for (const button of controlMenuTabButtons) {
+  for (const button of dockActions) {
+    const label = button.getAttribute("aria-label") || button.querySelector("span").textContent;
+    button.setAttribute("aria-label", label);
+    button.title = label;
     button.addEventListener("click", () => {
-      openControlCard(button.dataset.controlTab || "status");
+      const fromMore = button.parentElement === controlMenu;
+      if (fromMore) {
+        promotedDockAction = button;
+        layoutDockActions();
+      }
+      if (button === cameraToggle) {
+        controlPanel.open = false;
+        void toggleCamera();
+      } else if (button === fullscreenToggle) {
+        void toggleFullscreen();
+      } else {
+        const tab = button.dataset.controlTab;
+        if (!fromMore && tab === state.lastControlTab && controlPanel.open
+          && controlPanel.classList.contains("is-card-open")) {
+          controlPanel.open = false;
+        } else {
+          openControlCard(tab);
+        }
+      }
     });
   }
-  controlTrigger.addEventListener("click", () => {
-    if (!controlPanel.open) {
+  controlTrigger.addEventListener("click", (event) => {
+    if (controlPanel.open && controlPanel.classList.contains("is-card-open")) {
+      event.preventDefault();
       controlPanel.classList.remove("is-card-open");
     }
   });
-  controlQuickTab.addEventListener("click", () => {
-    if (controlPanel.open && controlPanel.classList.contains("is-card-open")) {
-      controlPanel.open = false;
-      return;
-    }
-    openControlCard(state.lastControlTab);
-  });
+  layoutDockActions();
+  window.addEventListener("resize", layoutDockActions);
+  const dockVisibilityObserver = new MutationObserver(layoutDockActions);
+  dockVisibilityObserver.observe(errorPanel, { attributes: true, attributeFilter: ["class"] });
   errorPanel.addEventListener("toggle", () => {
     if (errorPanel.open) {
       controlPanel.open = false;
@@ -6625,13 +6761,6 @@ function initControls() {
   $("disconnect").addEventListener("click", disconnect);
   micToggle.addEventListener("click", toggleMicDeviceMenu);
   micDeviceMenu.addEventListener("click", (event) => event.stopPropagation());
-  cameraToggle.addEventListener("click", () => {
-    controlPanel.open = false;
-    void toggleCamera();
-  });
-  fullscreenToggle?.addEventListener("click", () => {
-    void toggleFullscreen();
-  });
   document.addEventListener("fullscreenchange", syncFullscreenToggle);
   uploadAction.addEventListener("click", () => uploadInput.click());
   uploadInput.addEventListener("change", () => {
@@ -6642,6 +6771,12 @@ function initControls() {
   });
   remoteClipboardSyncBtn.addEventListener("click", () => {
     void copyRemoteClipboardToLocal();
+  });
+  $("dock-copy").addEventListener("click", () => {
+    void copyRemoteClipboardToLocal({ preferSelection: true });
+  });
+  dockPaste.addEventListener("click", () => {
+    void pasteLocalClipboardToRemote();
   });
   zoomOutButton.addEventListener("click", () => {
     adjustZoom(-VIEW_ZOOM_STEP_PERCENT);

@@ -16,6 +16,7 @@ use tokio::{
     time::MissedTickBehavior,
 };
 use tracing::{error, warn};
+use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
 
 use crate::{
     audio::AudioFrame,
@@ -146,6 +147,7 @@ async fn handle_combined_socket(
     }
     let writer_task = tokio::spawn(write_socket(ws_sender, out_rx, video_rx, audio_rx));
     let stats_task = spawn_stats(out_tx.clone(), video_stream.state_rx.clone(), clients);
+    spawn_pointer_updates(out_tx.clone(), server.display.clone());
     let send_task = tokio::spawn(forward_frames(
         out_tx.clone(),
         video_tx,
@@ -242,6 +244,7 @@ async fn handle_control_socket(
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let writer_task = tokio::spawn(write_control_socket(ws_sender, out_rx));
     let stats_task = spawn_stats(out_tx.clone(), media.video_state_rx(), clients);
+    spawn_pointer_updates(out_tx.clone(), server.display.clone());
     let state_task = tokio::spawn(forward_state_hellos(
         out_tx.clone(),
         server.display.clone(),
@@ -886,6 +889,27 @@ async fn write_socket(
     }
 }
 
+fn spawn_pointer_updates(sender: mpsc::Sender<Message>, display: String) {
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let (connection, screen) = x11rb::connect(Some(&display))?;
+        let root = connection.setup().roots[screen].root;
+        let mut last_position = None;
+        while !sender.is_closed() {
+            let pointer = connection.query_pointer(root)?.reply()?;
+            let position = (pointer.root_x, pointer.root_y);
+            if pointer.same_screen && last_position != Some(position) {
+                let (x, y) = position;
+                let message = serde_json::to_string(&ServerMessage::PointerPosition { x, y })?;
+                if sender.try_send(Message::Text(message.into())).is_ok() {
+                    last_position = Some(position);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(33));
+        }
+        Ok(())
+    });
+}
+
 fn spawn_stats(
     sender: mpsc::Sender<Message>,
     video_state_rx: watch::Receiver<Option<ActiveVideoState>>,
@@ -910,8 +934,10 @@ fn spawn_stats(
                 encoder_mode: video_state.encoder.mode,
                 codec: video_state.config.codec,
                 cpu_usage: sample.cpu_usage,
+                aurora_cpu_usage: sample.aurora_cpu_usage,
                 memory_used_mb: sample.memory_used_mb,
                 memory_total_mb: sample.memory_total_mb,
+                aurora_memory_mb: sample.aurora_memory_mb,
                 swap_used_mb: sample.swap_used_mb,
                 swap_total_mb: sample.swap_total_mb,
                 net_tx_kbps: sample.net_tx_kbps,

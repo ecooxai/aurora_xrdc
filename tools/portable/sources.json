@@ -1,16 +1,12 @@
 {
   "git": {
-    "tinyx": {
-      "url": "https://github.com/tinycorelinux/tinyx",
-      "commit": "feab72ca891bc04b18763763e15ee4e532369cdf"
-    },
     "pulseaudio": {
       "url": "https://github.com/pulseaudio/pulseaudio.git",
       "commit": "77d25a1e613095bdf87a1d13b65e7c330565077a"
     },
     "aurora-wm": {
       "url": "https://github.com/ecooxai/aurora-wm.git",
-      "commit": "86a97cd910b285e30fc4b2d12497c9288eede4de"
+      "commit": "18ecd997b52d133498425b59e750065098101276"
     },
     "xdotool": {
       "url": "https://github.com/jordansissel/xdotool",
@@ -21,9 +17,19 @@
       "commit": "b3465081878e80ca6c11fe35c81787ec374ec15a"
     }
   },
+  "xlibre": {
+    "url": "https://github.com/X11Libre/xserver.git",
+    "tag": "xlibre-xserver-25.1.11",
+    "commit": "ec1f2d37daa1450d8452abb547de4546321d7bb9"
+  },
+  "voxl_x264": {
+    "x264_url": "https://code.videolan.org/videolan/x264.git",
+    "x264_commit": "31e19f92f00c7003fa115047ce50978bc98c3a0d",
+    "voxl_url": "https://github.com/tembo/voxl",
+    "voxl_commit": "7510655fe1416b69a736f15027a0fe34a04cfc73"
+  },
   "source_archives_sha256": {
     "libsndfile.tar.xz": "3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e",
-    "libXfont.tar.bz2": "1a7f7490774c87f2052d146d1e0e64518d32e6848184a18654e8d0bb57883242",
     "libXtst.tar.xz": "b50d4c25b97009a744706c1039c598f4d8e64910c9fde381994e1cae235d9242",
     "libxkbcommon.tar.xz": "3b4033aa4bf2b8309454d31de317fd45a2ff805a39b58bc4a06c833565f844a4",
     "x265.tar.gz": "a31699c6a89806b74b0151e5e6a7df65de4b49050482fe5ebf8a4379d7af8f29",
@@ -34,8 +40,7 @@
     "dbus.tar.xz": "0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2",
     "libXdmcp.tar.xz": "d8a5222828c3adab70adf69a5583f1d32eb5ece04304f7f8392b6a353aa2228c",
     "libXinerama.tar.xz": "5094d1f0fcc1828cb1696d0d39d9e866ae32520c54d01f618f1a3c1e30c2085c",
-    "libvpx.tar.gz": "26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa",
-    "libfontenc.tar.xz": "7b02c3d405236e0d86806b1de9d6868fe60c313628b38350b032914aa4fd14c6"
+    "libvpx.tar.gz": "26fcd3db88045dee380e581862a6ef106f49b74b6396ee95c2993a260b4636aa"
   },
   "alpine": "3.24.2",
   "alpine_rootfs_sha256": "c5ca053cfe1d85c5b96dff8b9bc57045f7f184a30ffb6b65776409ca90388677"

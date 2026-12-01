@@ -21,6 +21,13 @@ fn ffmpeg_program() -> std::ffi::OsString {
         .unwrap_or_else(|| "ffmpeg".into())
 }
 
+fn video_ffmpeg_program(codec: CodecKind) -> std::ffi::OsString {
+    match codec {
+        CodecKind::VoxlX264 => "ffmpeg-voxl".into(),
+        _ => ffmpeg_program(),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct EncoderChoice {
     pub ffmpeg_encoder: String,
@@ -241,9 +248,9 @@ pub async fn choose_encoder(
     codec: CodecKind,
     encode_preference: EncodePreference,
 ) -> Result<EncoderChoice> {
-    let encoders = ffmpeg_list_encoders().await?;
+    let encoders = ffmpeg_list_encoders(codec).await?;
     for profile in preferred_encoders(codec, encode_preference) {
-        if has_working_encoder(&encoders, profile).await {
+        if has_working_encoder(codec, &encoders, profile).await {
             return Ok(EncoderChoice {
                 ffmpeg_encoder: profile.ffmpeg_encoder.into(),
                 mode: profile.mode,
@@ -258,7 +265,7 @@ pub async fn choose_encoder(
 }
 
 pub async fn available_encoder_options(codec: CodecKind) -> Result<Vec<AvailableEncoderOption>> {
-    let encoders = ffmpeg_list_encoders().await?;
+    let encoders = ffmpeg_list_encoders(codec).await?;
     let mut options = Vec::new();
     for profile in available_profiles(codec, &encoders).await {
         options.push(AvailableEncoderOption {
@@ -277,16 +284,22 @@ pub async fn available_encoder_options(codec: CodecKind) -> Result<Vec<Available
 }
 
 pub async fn available_codec_options() -> Result<Vec<AvailableCodecOption>> {
-    let encoders = ffmpeg_list_encoders().await?;
+    let encoders = ffmpeg_list_encoders(CodecKind::H264).await?;
     let mut options = Vec::new();
     for codec in [
         CodecKind::H264,
+        CodecKind::VoxlX264,
         CodecKind::H265,
         CodecKind::Vp8,
         CodecKind::Vp9,
         CodecKind::Av1,
     ] {
-        if !available_profiles(codec, &encoders).await.is_empty() {
+        let available = if codec == CodecKind::VoxlX264 {
+            choose_encoder(codec, EncodePreference::Libx264).await.is_ok()
+        } else {
+            !available_profiles(codec, &encoders).await.is_empty()
+        };
+        if available {
             options.push(AvailableCodecOption {
                 value: codec,
                 label: codec.label(),
@@ -299,7 +312,7 @@ pub async fn available_codec_options() -> Result<Vec<AvailableCodecOption>> {
 async fn available_profiles(codec: CodecKind, encoders: &str) -> Vec<EncoderProfile> {
     let mut profiles = Vec::new();
     for profile in all_profiles(codec) {
-        if has_working_encoder(encoders, *profile).await {
+        if has_working_encoder(codec, encoders, *profile).await {
             profiles.push(*profile);
         }
     }
@@ -318,6 +331,7 @@ fn preferred_encoders(
         (CodecKind::H264, EncodePreference::Nvidia) => H264_GPU_ENCODERS.to_vec(),
         (CodecKind::H264, EncodePreference::Gpu) => H264_GPU_ENCODERS.to_vec(),
         (CodecKind::H264, EncodePreference::Cpu) => H264_CPU_ENCODERS.to_vec(),
+        (CodecKind::VoxlX264, _) => H264_CPU_ENCODERS.to_vec(),
         (CodecKind::H265, EncodePreference::Nvidia) => H265_GPU_ENCODERS.to_vec(),
         (CodecKind::H265, EncodePreference::Gpu) => H265_GPU_ENCODERS.to_vec(),
         (CodecKind::H265, EncodePreference::Cpu) => H265_CPU_ENCODERS.to_vec(),
@@ -335,6 +349,7 @@ fn preferred_encoders(
 fn all_profiles(codec: CodecKind) -> &'static [EncoderProfile] {
     match codec {
         CodecKind::H264 => H264_GPU_ENCODERS,
+        CodecKind::VoxlX264 => H264_CPU_ENCODERS,
         CodecKind::H265 => H265_GPU_ENCODERS,
         CodecKind::Vp8 => VP8_ENCODERS,
         CodecKind::Vp9 => VP9_GPU_ENCODERS,
@@ -402,15 +417,15 @@ fn specific_preference(ffmpeg_encoder: &str) -> Option<EncodePreference> {
     }
 }
 
-async fn has_working_encoder(encoders: &str, profile: EncoderProfile) -> bool {
+async fn has_working_encoder(codec: CodecKind, encoders: &str, profile: EncoderProfile) -> bool {
     if !encoders.contains(&format!(" {} ", profile.ffmpeg_encoder)) {
         return false;
     }
-    ffmpeg_probe_encoder(profile).await.unwrap_or(false)
+    ffmpeg_probe_encoder(codec, profile).await.unwrap_or(false)
 }
 
-async fn ffmpeg_probe_encoder(profile: EncoderProfile) -> Result<bool> {
-    let mut cmd = Command::new(ffmpeg_program());
+async fn ffmpeg_probe_encoder(codec: CodecKind, profile: EncoderProfile) -> Result<bool> {
+    let mut cmd = Command::new(video_ffmpeg_program(codec));
     cmd.args(["-loglevel", "error"]);
     append_hw_device_args(&mut cmd, profile.backend)?;
     cmd.args([
@@ -429,6 +444,7 @@ async fn ffmpeg_probe_encoder(profile: EncoderProfile) -> Result<bool> {
     append_gop_args(&mut cmd, "1", profile.backend);
     append_encoder_specific_args(
         &mut cmd,
+        codec,
         profile.ffmpeg_encoder,
         EncoderLatencyMode::Low,
         EncoderQualityMode::Balanced,
@@ -451,7 +467,7 @@ pub fn spawn_capture(
     let fps = stream.fps.to_string();
     let gop = video_gop_frames(stream.fps, stream.performance.gop_ms).to_string();
     let backend = encoder_backend(&encoder.ffmpeg_encoder);
-    let mut cmd = Command::new(ffmpeg_program());
+    let mut cmd = Command::new(video_ffmpeg_program(stream.codec));
     cmd.env("DISPLAY", &server.display).args([
         "-loglevel",
         "error",
@@ -477,6 +493,8 @@ pub fn spawn_capture(
     cmd.args([
         "-f",
         "x11grab",
+        "-draw_mouse",
+        "0",
         "-framerate",
         &fps,
         "-video_size",
@@ -497,6 +515,7 @@ pub fn spawn_capture(
     append_gop_args(&mut cmd, &gop, backend);
     append_encoder_specific_args(
         &mut cmd,
+        stream.codec,
         &encoder.ffmpeg_encoder,
         stream.performance.encoder_latency,
         stream.performance.encoder_quality,
@@ -580,6 +599,7 @@ fn append_gop_args(cmd: &mut Command, gop: &str, backend: EncoderBackend) {
 
 fn append_encoder_specific_args(
     cmd: &mut Command,
+    codec: CodecKind,
     encoder: &str,
     latency: EncoderLatencyMode,
     quality: EncoderQualityMode,
@@ -659,6 +679,13 @@ fn append_encoder_specific_args(
                 }
                 EncoderLatencyMode::Low | EncoderLatencyMode::Balanced => "repeat-headers=1:aud=1",
             };
+            let params = if codec == CodecKind::VoxlX264 {
+                // Voxl's fast skip requires CAVLC, unweighted prediction, and no deblocking.
+                cmd.args(["-voxl_damage", "1"]);
+                format!("{params}:cabac=0:weightp=0:no-deblock=1:ref=1")
+            } else {
+                params.into()
+            };
             cmd.args([
                 "-preset",
                 preset,
@@ -667,7 +694,7 @@ fn append_encoder_specific_args(
                 "-bf",
                 "0",
                 "-x264-params",
-                params,
+                &params,
             ]);
         }
         "libx265" => {
@@ -1198,8 +1225,8 @@ pub async fn spawn_mic_input_injector(server: &ServerConfig) -> Result<MicInputH
     Ok(MicInputHandle { child, stdin })
 }
 
-async fn ffmpeg_list_encoders() -> Result<String> {
-    let output = Command::new(ffmpeg_program())
+async fn ffmpeg_list_encoders(codec: CodecKind) -> Result<String> {
+    let output = Command::new(video_ffmpeg_program(codec))
         .arg("-encoders")
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -1587,6 +1614,7 @@ mod tests {
     async fn missing_encoder_is_not_reported_as_working() {
         assert!(
             !super::has_working_encoder(
+                CodecKind::H264,
                 "",
                 super::EncoderProfile {
                     ffmpeg_encoder: "h264_nvenc",

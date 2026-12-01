@@ -1,0 +1,62 @@
+diff --git a/src/clients.rs b/src/clients.rs
+index 1887bc3..556f8cf 100644
+--- a/src/clients.rs
++++ b/src/clients.rs
+@@ -453,7 +453,16 @@ impl Aurora {
+             return Ok(());
+         }
+         self.apply_saved_priority(window);
+-        let attr = self.conn.get_window_attributes(window)?.reply()?;
++        let attr = match self.conn.get_window_attributes(window)?.reply() {
++            Ok(reply) => reply,
++            // The client can exit before the WM handles its queued X11 event.
++            Err(ReplyError::X11Error(err))
++                if err.error_kind == x11rb::protocol::ErrorKind::Window =>
++            {
++                return Ok(());
++            }
++            Err(err) => return Err(err.into()),
++        };
+         if attr.override_redirect {
+             self.conn.map_window(window)?;
+             return Ok(());
+@@ -467,7 +476,16 @@ impl Aurora {
+             .map(|desktop| desktop as usize).unwrap_or(self.active_workspace);
+         let desktop_value = if sticky { u32::MAX } else { workspace as u32 };
+         let was_mapped = attr.map_state != MapState::UNMAPPED;
+-        let geom = self.conn.get_geometry(window)?.reply()?;
++        let geom = match self.conn.get_geometry(window)?.reply() {
++            Ok(reply) => reply,
++            // The client can exit before the WM handles its queued X11 event.
++            Err(ReplyError::X11Error(err))
++                if matches!(err.error_kind, x11rb::protocol::ErrorKind::Drawable | x11rb::protocol::ErrorKind::Window) =>
++            {
++                return Ok(());
++            }
++            Err(err) => return Err(err.into()),
++        };
+         let class = self.window_class(window);
+         let title = self.window_title(window);
+         let is_ffplay = client_is_ffplay(&class, &title);
+diff --git a/src/wm_core.rs b/src/wm_core.rs
+index b49e456..1b703b8 100644
+--- a/src/wm_core.rs
++++ b/src/wm_core.rs
+@@ -1334,7 +1334,16 @@ impl Aurora {
+         if self.is_ui_window(window) || self.client_key_for(window).is_some() {
+             return Ok(());
+         }
+-        let attr = self.conn.get_window_attributes(window)?.reply()?;
++        let attr = match self.conn.get_window_attributes(window)?.reply() {
++            Ok(reply) => reply,
++            // The client can exit before the WM handles its queued X11 event.
++            Err(ReplyError::X11Error(err))
++                if err.error_kind == x11rb::protocol::ErrorKind::Window =>
++            {
++                return Ok(());
++            }
++            Err(err) => return Err(err.into()),
++        };
+         if attr.override_redirect && attr.map_state != MapState::UNMAPPED {
+             let _ = self.conn.change_window_attributes(
+                 window,

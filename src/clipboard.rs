@@ -42,9 +42,27 @@ pub struct ClipboardHistoryEntry {
 
 pub async fn read_remote_clipboard(display: &str) -> Result<ClipboardPayload> {
     let display = display.to_owned();
-    tokio::task::spawn_blocking(move || read_remote_clipboard_blocking(&display))
-        .await
-        .context("clipboard read task failed")?
+    tokio::task::spawn_blocking(move || {
+        let client = X11ClipboardClient::connect(&display)?;
+        Ok(client.read_selection(client.atoms.clipboard))
+    })
+    .await
+    .context("clipboard read task failed")?
+}
+
+pub async fn read_remote_selection_or_clipboard(display: &str) -> Result<ClipboardPayload> {
+    let display = display.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let client = X11ClipboardClient::connect(&display)?;
+        let selection = client.read_selection(AtomEnum::PRIMARY.into());
+        if selection.text.is_some() || selection.image_png_b64.is_some() {
+            Ok(selection)
+        } else {
+            Ok(client.read_selection(client.atoms.clipboard))
+        }
+    })
+    .await
+    .context("selection read task failed")?
 }
 
 pub async fn write_remote_clipboard(display: &str, payload: &ClipboardPayload) -> Result<()> {
@@ -105,28 +123,6 @@ struct ClipboardOwner {
 }
 
 static CLIPBOARD_OWNER: OnceLock<Mutex<Option<ClipboardOwner>>> = OnceLock::new();
-
-fn read_remote_clipboard_blocking(display: &str) -> Result<ClipboardPayload> {
-    let client = X11ClipboardClient::connect(display)?;
-    let targets = client.read_targets().unwrap_or_default();
-    let image_png_b64 = if targets.contains(&client.atoms.image_png) {
-        client
-            .read_target(client.atoms.image_png)
-            .ok()
-            .filter(|bytes| !bytes.is_empty())
-            .map(|bytes| STANDARD.encode(bytes))
-    } else {
-        None
-    };
-    let text = client
-        .read_first_text(&targets)
-        .ok()
-        .filter(|text| !text.trim().is_empty());
-    Ok(ClipboardPayload {
-        text,
-        image_png_b64,
-    })
-}
 
 fn write_remote_clipboard_blocking(display: &str, payload: ClipboardPayload) -> Result<()> {
     let owner = ClipboardServer::start(display, payload)?;
@@ -224,37 +220,61 @@ impl X11ClipboardClient {
         })
     }
 
-    fn read_targets(&self) -> Result<Vec<Atom>> {
-        let reply = self.read_target_reply(self.atoms.targets)?;
+    fn read_selection(&self, selection: Atom) -> ClipboardPayload {
+        let targets = self.read_targets(selection).unwrap_or_default();
+        let image_png_b64 = if targets.contains(&self.atoms.image_png) {
+            self.read_target(selection, self.atoms.image_png)
+                .ok()
+                .filter(|bytes| !bytes.is_empty())
+                .map(|bytes| STANDARD.encode(bytes))
+        } else {
+            None
+        };
+        let text = self
+            .read_first_text(selection, &targets)
+            .filter(|text| !text.trim().is_empty());
+        ClipboardPayload { text, image_png_b64 }
+    }
+
+    fn read_targets(&self, selection: Atom) -> Result<Vec<Atom>> {
+        let reply = self.read_target_reply(selection, self.atoms.targets)?;
         Ok(reply.value32().map(Iterator::collect).unwrap_or_default())
     }
 
-    fn read_first_text(&self, targets: &[Atom]) -> Result<String> {
-        let target = [
+    fn read_first_text(&self, selection: Atom, targets: &[Atom]) -> Option<String> {
+        [
             self.atoms.utf8_string,
             self.atoms.text_plain_utf8,
             self.atoms.text_plain,
             self.atoms.string,
         ]
         .into_iter()
-        .find(|target| targets.is_empty() || targets.contains(target))
-        .unwrap_or(self.atoms.utf8_string);
-        let bytes = self.read_target(target)?;
-        String::from_utf8(bytes).context("clipboard text was not utf-8")
+        .filter(|target| targets.is_empty() || targets.contains(target))
+        .find_map(|target| {
+            let bytes = self.read_target(selection, target).ok()?;
+            if target == self.atoms.string {
+                return Some(bytes.into_iter().map(char::from).collect());
+            }
+            String::from_utf8(bytes).ok()
+        })
     }
 
-    fn read_target(&self, target: Atom) -> Result<Vec<u8>> {
-        Ok(self.read_target_reply(target)?.value)
+    fn read_target(&self, selection: Atom, target: Atom) -> Result<Vec<u8>> {
+        let reply = self.read_target_reply(selection, target)?;
+        if reply.format != 8 {
+            return Err(anyhow!("clipboard target did not return byte data"));
+        }
+        Ok(reply.value)
     }
 
-    fn read_target_reply(&self, target: Atom) -> Result<GetPropertyReply> {
+    fn read_target_reply(&self, selection: Atom, target: Atom) -> Result<GetPropertyReply> {
         self.connection
             .delete_property(self.window, self.atoms.vibe_property)
             .context("failed to clear X11 clipboard property")?;
         self.connection
             .convert_selection(
                 self.window,
-                self.atoms.clipboard,
+                selection,
                 target,
                 self.atoms.vibe_property,
                 CURRENT_TIME,
@@ -273,7 +293,9 @@ impl X11ClipboardClient {
                 .poll_for_event()
                 .context("failed to poll X11 event")?
             {
-                Some(Event::SelectionNotify(event)) if event.selection == self.atoms.clipboard => {
+                Some(Event::SelectionNotify(event))
+                    if event.selection == selection && event.target == target =>
+                {
                     if event.property == NONE {
                         return Err(anyhow!("clipboard target is unavailable"));
                     }

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Authenticated TinyX and static PulseAudio smoke tests; no host services modified."""
+"""Authenticated XLibre Xvfb and static PulseAudio smoke tests."""
 from pathlib import Path
 import json,os,struct,subprocess,tempfile,time
 ROOT=Path(__file__).resolve().parents[1]
-BIN=ROOT/'vendor/x86_64/bin'
-EXE=ROOT/'.output/dist/current/aurora'
-if not EXE.exists():EXE=ROOT/'.output/qa-release/aurora'
+PACKAGE=ROOT/'.output/dist/current'
+if not (PACKAGE/'aurora').exists():PACKAGE=ROOT/'.output/qa-release'
+BIN=PACKAGE/'vendor/x86_64/bin'
+EXE=PACKAGE/'aurora'
 results={}
 def run(argv, env, timeout=4):
     return subprocess.run([str(a) for a in argv],env=env,capture_output=True,text=True,timeout=timeout)
@@ -14,18 +15,18 @@ def finish(p):
     try:p.wait(timeout=3)
     except subprocess.TimeoutExpired:p.kill();p.wait()
 with tempfile.TemporaryDirectory(prefix='aurora-helpers-') as d:
-    tmp=Path(d);env={**os.environ,'DISPLAY':':71','XAUTHORITY':str(tmp/'Xauthority')}
+    tmp=Path(d);env={**os.environ,'DISPLAY':':71','XAUTHORITY':str(tmp/'Xauthority'),'XDG_RUNTIME_DIR':str(tmp)}
     auth=struct.pack('>H',65535)
     for b in (b'',b'71',b'MIT-MAGIC-COOKIE-1',os.urandom(16)):auth+=struct.pack('>H',len(b))+b
     (tmp/'Xauthority').write_bytes(auth);(tmp/'Xauthority').chmod(0o600)
-    with (tmp/'tinyx.log').open('w') as log:
-        p=subprocess.Popen([str(BIN/'Xtiny'),':71','-screen','1280x720x24','-fp','built-ins','-nolisten','tcp','-s','0','-noreset','-auth',str(tmp/'Xauthority')],env=env,stdout=log,stderr=log)
+    with (tmp/'xvfb.log').open('w') as log:
+        p=subprocess.Popen([str(BIN/'Xvfb'),':71','-screen','0','1280x720x24','-fp','built-ins','-nolisten','tcp','-s','0','-auth',str(tmp/'Xauthority')],cwd=BIN,env=env,stdout=log,stderr=log)
         try:
             time.sleep(.5);q=run([EXE,'--probe-display',':71'],env)
-            results['tinyx_xtest']=q.returncode==0
-            if q.returncode:print(q.stderr,(tmp/'tinyx.log').read_text())
+            results['xvfb_xtest']=q.returncode==0
+            if q.returncode:print(q.stderr,(tmp/'xvfb.log').read_text())
             bad={**env,'XAUTHORITY':str(tmp/'missing-auth')};q=run([EXE,'--probe-display',':71'],bad)
-            results['tinyx_rejects_missing_cookie']=q.returncode!=0
+            results['xvfb_rejects_missing_cookie']=q.returncode!=0
         finally:finish(p)
     (tmp/'pulse-cookie').write_bytes(os.urandom(256));(tmp/'pulse-cookie').chmod(0o600)
     (tmp/'client.conf').write_text('autospawn = no\nenable-shm = no\n')

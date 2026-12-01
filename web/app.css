@@ -246,6 +246,21 @@ button.danger { background: rgba(255,111,111,0.12); color: var(--danger); border
   display: none;
 }
 
+.remote-pointer {
+  position: absolute;
+  width: 18px;
+  height: 24px;
+  pointer-events: none;
+  fill: #fff;
+  stroke: #111;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+#screen.has-remote-pointer {
+  cursor: none;
+}
+
 #screen {
   display: block;
   width: auto;
@@ -304,6 +319,7 @@ button.danger { background: rgba(255,111,111,0.12); color: var(--danger); border
 .bottom-dock {
   position: fixed;
   left: var(--dock-edge);
+  right: var(--dock-edge);
   bottom: var(--dock-bottom);
   z-index: 20;
   display: flex;
@@ -324,6 +340,14 @@ button.danger { background: rgba(255,111,111,0.12); color: var(--danger); border
   box-shadow: var(--shadow);
   backdrop-filter: blur(14px);
   pointer-events: auto;
+}
+
+.tool-dock > * {
+  flex: none;
+}
+
+.dock-control > span {
+  display: none;
 }
 
 .dock-menu-anchor {
@@ -543,11 +567,21 @@ button.danger { background: rgba(255,111,111,0.12); color: var(--danger); border
   display: none;
 }
 
-.control-panel[open]:not(.is-card-open) .control-menu {
+.control-panel:not(.has-overflow) {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 12px);
+}
+
+.control-panel:not(.has-overflow) > summary {
+  display: none;
+}
+
+.control-panel[open].has-overflow:not(.is-card-open) .control-menu {
+  position: fixed;
+  left: var(--dock-edge);
+  bottom: calc(var(--dock-bottom) + var(--fab-size) + 20px);
   width: min(240px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--fab-size) - 32px);
+  overflow: auto;
   display: grid;
   gap: 6px;
   padding: 8px;
@@ -1330,6 +1364,7 @@ button.view-size-chip:active {
   list-style: none;
   width: var(--fab-size);
   height: var(--fab-size);
+  padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -1427,7 +1462,6 @@ button.view-size-chip:active {
   background: rgba(18, 31, 35, 0.96);
 }
 
-.control-quick-tab svg,
 .tab-button svg {
   width: 21px;
   height: 21px;
@@ -1556,9 +1590,9 @@ button.view-size-chip:active {
 
 }
 
-@media (max-width: 360px) {
+@media (max-width: 480px) {
   :root {
-    --fab-size: 38px;
+    --fab-size: clamp(24px, calc((100vw - 55px) / 9), 44px);
     --dock-gap: 4px;
   }
 
